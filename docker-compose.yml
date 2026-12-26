@@ -1,0 +1,114 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mirro
+      POSTGRES_PASSWORD: mirro
+      POSTGRES_DB: mirro
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mirro"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: api
+    environment:
+      DATABASE_URL: postgres://mirro:mirro@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-mirro-super-secret-change-me}
+      API_PORT: 4000
+      ENABLE_EVAL_HOOKS: ${ENABLE_EVAL_HOOKS:-true}
+      CORS_ORIGIN: "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+
+  sync-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: sync
+    environment:
+      DATABASE_URL: postgres://mirro:mirro@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-mirro-super-secret-change-me}
+      SYNC_PORT: 4001
+      SYNC_INSTANCE_ID: sync-1
+      COMPACT_THRESHOLD: 50
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  sync-2:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: sync
+    environment:
+      DATABASE_URL: postgres://mirro:mirro@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-mirro-super-secret-change-me}
+      SYNC_PORT: 4001
+      SYNC_INSTANCE_ID: sync-2
+      COMPACT_THRESHOLD: 50
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ai-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: ai-worker
+    environment:
+      DATABASE_URL: postgres://mirro:mirro@postgres:5432/mirro
+      REDIS_URL: redis://redis:6379
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    depends_on:
+      - api
+      - sync-1
+      - sync-2
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:

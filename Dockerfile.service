@@ -1,0 +1,27 @@
+# Shared multi-stage Dockerfile for Mirro backend services (api, sync, ai-worker)
+FROM node:22-alpine AS base
+RUN corepack enable && corepack prepare pnpm@10.16.1 --activate
+WORKDIR /app
+
+COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
+COPY packages/server-core/package.json packages/server-core/tsconfig.json ./packages/server-core/
+COPY services/api/package.json services/api/tsconfig.json ./services/api/
+COPY services/sync/package.json services/sync/tsconfig.json ./services/sync/
+COPY services/ai-worker/package.json services/ai-worker/tsconfig.json ./services/ai-worker/
+COPY apps/web/package.json ./apps/web/
+
+RUN pnpm install --no-frozen-lockfile
+
+COPY packages ./packages
+COPY services ./services
+
+RUN pnpm --filter @mirro/shared build \
+ && pnpm --filter @mirro/server-core build \
+ && pnpm --filter @mirro/ai-worker build \
+ && pnpm --filter @mirro/sync build \
+ && pnpm --filter @mirro/api build
+
+ARG SERVICE=api
+ENV SERVICE_NAME=${SERVICE}
+CMD ["sh", "-c", "node services/${SERVICE_NAME}/dist/index.js"]
